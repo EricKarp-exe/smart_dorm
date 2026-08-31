@@ -1,5 +1,8 @@
 #include <ESP_I2S.h>
 
+#include <WiFi.h>
+#include <esp_now.h>
+
 // SETUP CONSTANTS
 #define PIN_I2S_SCK  14   // BCLK  -> mic SCK
 #define PIN_I2S_WS   15   // LRCLK -> mic WS
@@ -8,14 +11,36 @@
 #define SAMPLE_RATE  16000
 #define BUF_SAMPLES  512
 
+#define PEER_COUNT 2
+
 I2SClass i2s;
 int32_t raw[BUF_SAMPLES];
+
+// 8c:94:df:4d:85:48
+// 8c:94:df:68:c3:08
+
+uint8_t peer[PEER_COUNT][6] = {{0x8c,0x94,0xdf,0x4d,0x85,0x48}, {0x8c,0x94,0xdf,0x68,0xc3,0x08}};  // broadcast peers
 
 void setup() {
   Serial.begin(115200);
   delay(500);
 
-  // setPins(bclk, ws, dout, din)  — dout is -1 because we only receive
+  // ESPNOW from here
+  WiFi.mode(WIFI_STA);
+  esp_now_init();
+
+  esp_now_peer_info_t p = {};
+
+  for (int i = 0; i < PEER_COUNT; i++) {
+    memcpy(p.peer_addr, peer[i], 6);
+    p.channel = 0;      // use current wifi channel
+    p.encrypt = false;
+    esp_now_add_peer(&p);
+  }
+
+  // ESPNOW till here
+
+  // SOUND RECIEVEING from here
   i2s.setPins(PIN_I2S_SCK, PIN_I2S_WS, -1, PIN_I2S_SD);
 
   if (!i2s.begin(I2S_MODE_STD, SAMPLE_RATE,
@@ -26,6 +51,7 @@ void setup() {
     while (true) delay(1000);
   }
   Serial.println("\nI2S ready");
+  // SOUND RECIEVEING till here
 }
 
 // LOOP CONSTANTS
@@ -98,14 +124,22 @@ void loop() {
     }
   }
 
-
-
   if (window == 1) {
     // after command is inputed
     for (int i = 0; i < 5; i++) {
       Serial.printf("[%d]", command_chain[i]);
     }
     Serial.printf("\n");
+
+    if (command_chain[0] != 0) {
+      esp_err_t r = esp_now_send(peer[0], (const uint8_t *)command_chain, sizeof(command_chain));
+      if (r != ESP_OK) Serial.printf("send failed: %d\n", r);
+    } else {
+      esp_err_t r = esp_now_send(peer[1], (const uint8_t *)command_chain, sizeof(command_chain));
+      if (r != ESP_OK) Serial.printf("send failed: %d\n", r);
+    }
+
+    
   }
 
   if (window != 0) {
