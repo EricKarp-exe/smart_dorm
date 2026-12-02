@@ -1,6 +1,6 @@
-# Clap Lights
+# smart_dorm
 
-Clap-controlled LED strip built from ESP32 boards that talk over ESP-NOW. A microphone board listens for clap patterns and sends text commands to an LED board. A third board bridges Bluetooth to ESP-NOW, so you can send the same commands from a computer terminal.
+Monorepo for the smart dorm project. The first piece is a clap-controlled LED strip built from ESP32 boards that talk over ESP-NOW. A microphone board listens for clap patterns and sends text commands to an LED board. A third board bridges Bluetooth to ESP-NOW, so you can send the same commands from a computer terminal.
 
 ```
  ┌──────────────┐   ESP-NOW    ┌──────────────┐
