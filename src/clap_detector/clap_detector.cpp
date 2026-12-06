@@ -63,18 +63,21 @@ int deaf_timer = 0;  // 0 when not skipping
 
 // Dealing with command chaining
 #define ARR_LEN   5
-#define NUM_SETS  7
 
 int window = 0;  // 0 when not recieveing commands
-int command_chain[5];
+int command_chain[ARR_LEN];
 int command_num = 0;
 
 const char* commands[] = {
                         "hard off",
+
                         "lights on",
                         "lights off",
+
                         "turn down",
                         "turn up",
+
+                        "normal",
                         "romantic",
                         "epilepsy"
                         };
@@ -88,10 +91,12 @@ const int command_patterns[][5] = {
 // Control once on. similar to on off commands
                         {1, 0, 1, 1, 0}, // turn down
                         {1, 1, 1, 0, 0}, // turn up
-// lols
+// Light modes
+                        {1, 1, 0, 1, 1}, // normal
                         {1, 0, 1, 0, 1}, // romantic
                         {1, 1, 1, 0, 1}, // epilepsy
 };
+#define NUM_SETS (sizeof(command_patterns) / sizeof(command_patterns[0]))
 
 /*
  * Returns 1 if a and b have zeros in exactly the same positions

@@ -7,7 +7,7 @@
 #define PIN_WS2812B 27   // The ESP32 pin GPIO27 connected to WS2812B
 #define NUM_PIXELS 150   // The number of LEDs (pixels) on WS2812B LED strip
 
-#define DEFAULT_BRIGHTNESS 128
+#define DEFAULT_BRIGHTNESS 102   // ~40% of 255
 #define BRIGHTNESS_STEP 51       // ~20% of 255
 
 // --- Epilepsy mode tuning ---
@@ -68,6 +68,10 @@ void handleCommand(const char *text) {
   } else if (strcmp(text, "turn up") == 0) {
     setting.brightness = qadd8(setting.brightness, BRIGHTNESS_STEP);  // stops at 255
     FastLED.setBrightness(setting.brightness);
+  
+  } else if (strcmp(text, "normal") == 0) {
+    setting.mode = NORMAL;
+    lightsOn = true;
 
   } else if (strcmp(text, "romantic") == 0) {
     setting.mode = ROMANTIC;
@@ -83,6 +87,30 @@ void handleCommand(const char *text) {
   }
 
   needsRedraw = true;
+}
+
+void drawNormal() {
+  fill_solid(leds, NUM_PIXELS, CRGB::White);
+
+  FastLED.show();
+}
+
+void drawRomantic() {
+  static uint32_t lastStep = 0;
+  static uint8_t offset = 0;
+  if (millis() - lastStep < ROMANTIC_INTERVAL_MS) return;
+  lastStep = millis();
+  offset++;  // wraps 255 -> 0 automatically, which keeps the wave seamless
+
+  const CRGB deepRed = CRGB(255, 0, 10);
+  const CRGB warmOrange = CRGB(255, 90, 0);
+
+  for (int i = 0; i < NUM_PIXELS; i++) {
+    // sin8 returns 0-255 in a smooth wave; subtracting offset moves it up the strip
+    uint8_t wave = sin8(i * BAND_SCALE - offset);
+    leds[i] = blend(deepRed, warmOrange, wave);
+  }
+  FastLED.show();
 }
 
 void drawEpilepsy() {
@@ -105,30 +133,13 @@ void drawEpilepsy() {
   FastLED.show();
 }
 
-void drawRomantic() {
-  static uint32_t lastStep = 0;
-  static uint8_t offset = 0;
-  if (millis() - lastStep < ROMANTIC_INTERVAL_MS) return;
-  lastStep = millis();
-  offset++;  // wraps 255 -> 0 automatically, which keeps the wave seamless
-
-  const CRGB deepRed = CRGB(255, 0, 10);
-  const CRGB warmOrange = CRGB(255, 90, 0);
-
-  for (int i = 0; i < NUM_PIXELS; i++) {
-    // sin8 returns 0-255 in a smooth wave; subtracting offset moves it up the strip
-    uint8_t wave = sin8(i * BAND_SCALE - offset);
-    leds[i] = blend(deepRed, warmOrange, wave);
-  }
-  FastLED.show();
-}
-
 void setup() {
   Serial.begin(115200);
   delay(500);
 
   // NEO_GRB -> GRB color order; 800 kHz is implied by WS2812B
   FastLED.addLeds<WS2812B, PIN_WS2812B, GRB>(leds, NUM_PIXELS);
+  FastLED.setBrightness(setting.brightness);
   // FastLED.setMaxPowerInVoltsAndMilliamps(5, 6000);  // optional: match your supply
   FastLED.clear(true);
   random16_add_entropy(esp_random());  // different flash pattern each boot
@@ -161,18 +172,20 @@ void loop() {
 
   switch (setting.mode) {
     case NORMAL:
+      // static: only redraw when a command changed something
       if (needsRedraw) {
-        fill_solid(leds, NUM_PIXELS, CRGB::White);
-        FastLED.show();
+        drawNormal();
       }
       break;
 
+    // animated modes run every loop and redraw on their own timers;
+    // brightness changes get picked up on their next frame
     case ROMANTIC:
       drawRomantic();
       break;
 
     case EPILEPSY:
-      drawEpilepsy();  // runs every loop, redraws on its own timer
+      drawEpilepsy();
       break;
   }
 

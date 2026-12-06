@@ -24,7 +24,7 @@ Each board is its own PlatformIO environment, built from one folder in `src/`.
 | `lights` | [src/lights/](src/lights/) | Receives commands and drives a WS2812B strip |
 | `terminal` | [src/terminal/](src/terminal/) | Bluetooth serial ↔ ESP-NOW bridge for manual control |
 
-> **Note:** in `platformio.ini`, the `clap_detector` and `lights` environments currently use `build_src_filter = -<*> +<sender/>` and `+<receiver/>`. Change these to `+<clap_detector/>` and `+<lights/>` to match the folder names, or those environments build with no source files.
+The `.ino` files in the repo root (`master_detector.ino`, `basic_reciever.ino`, `rms_single_detector.ino`) are older standalone Arduino sketches. PlatformIO doesn't build them.
 
 ## Wiring
 
@@ -77,8 +77,9 @@ The `lights` board accepts these text commands (31 characters max):
 |---|---|
 | `lights on` | Turn on with the current mode and brightness |
 | `lights off` | Turn off, keep settings |
-| `hard off` | Turn off and reset to white at default brightness |
+| `hard off` | Turn off and reset to normal mode at default brightness (40%) |
 | `turn up` / `turn down` | Brightness ±20% |
+| `normal` | Solid white |
 | `romantic` | Slow red and orange wave |
 | `epilepsy` | Fast random flashing and strobe ⚠️ photosensitivity warning |
 
@@ -93,6 +94,7 @@ Clap once to start a command. That opens a window of about 5 seconds. Then clap 
 | ● ○ ● ○ ○ | lights off |
 | ● ○ ● ● ○ | turn down |
 | ● ● ● ○ ○ | turn up |
+| ● ● ○ ● ● | normal |
 | ● ○ ● ○ ● | romantic |
 | ● ● ● ○ ● | epilepsy |
 
