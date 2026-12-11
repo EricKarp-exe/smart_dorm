@@ -10,7 +10,7 @@ Monorepo for the smart dorm project. The first piece is a clap-controlled LED st
                                       ▲
  ┌──────────────┐   ESP-NOW           │
  │   terminal   │ ────────────────────┘
- │ (BT bridge)  │ ◀── Bluetooth serial ── your computer
+ │ (BT bridge)  │ ◀── Bluetooth LE ───── your computer
  └──────────────┘
 ```
 
@@ -22,7 +22,7 @@ Each board is its own PlatformIO environment, built from one folder in `src/`.
 |---|---|---|
 | `clap_detector` | [src/clap_detector/](src/clap_detector/) | Reads an I2S mic, detects clap patterns, sends commands |
 | `lights` | [src/lights/](src/lights/) | Receives commands and drives a WS2812B strip |
-| `terminal` | [src/terminal/](src/terminal/) | Bluetooth serial ↔ ESP-NOW bridge for manual control |
+| `terminal` | [src/terminal/](src/terminal/) | Bluetooth LE ↔ ESP-NOW bridge for manual control |
 
 The `.ino` files in the repo root (`master_detector.ino`, `basic_reciever.ino`, `rms_single_detector.ino`) are older standalone Arduino sketches. PlatformIO doesn't build them.
 
@@ -56,18 +56,21 @@ pio run -e terminal -t upload
 pio device monitor -e <env>     # serial output at 115200
 ```
 
-All three environments upload to `/dev/cu.usbserial-0001`. Plug in one board at a time, or change `upload_port` / `monitor_port` in `platformio.ini`.
+All three environments upload to `/dev/cu.usbserial-0001`. Plug in one board at a time, or change `upload_port` / `monitor_port` in `platformio.ini`. On Windows the board shows up as a COM port (e.g. `COM3`), so set those lines to it or delete them so PlatformIO finds the port itself. You may also need the driver for the board's USB chip (CP210x or CH340).
 
 ## Peer setup
 
-ESP-NOW sends to fixed MAC addresses. They are listed in the `peer` array in both `clap_detector.cpp` and `terminal.cpp`:
+ESP-NOW sends to fixed MAC addresses. Each sender has its own `peer` array, in `clap_detector.cpp` and in `terminal.cpp`. The two lists are separate, so update both when a board changes. The terminal's list currently has three boards:
 
 ```cpp
 uint8_t peer[PEER_COUNT][6] = { { 0x8c, 0x94, 0xdf, 0x4d, 0x85, 0x48 },
-                                { 0x8c, 0x94, 0xdf, 0x68, 0xc3, 0x08 } };
+                                { 0x8c, 0x94, 0xdf, 0x68, 0xc3, 0x08 },
+                                { 0xb8, 0xbb, 0x11, 0x0b, 0xdc, 0x00 } };
 ```
 
 To find a board's MAC, flash `terminal` to it and type `/mac`, or check the line printed at boot. Update `PEER_COUNT` if you add boards. `clap_detector` sends only to `peer[0]`.
+
+No board joins a Wi-Fi network, so they all use the ESP-NOW default channel (1). If you ever connect one of them to Wi-Fi, its channel changes and it stops hearing the others.
 
 ## Commands
 
@@ -102,14 +105,23 @@ The command fires when the window closes or after the fifth beat. If you're gett
 
 ## Terminal bridge
 
-`terminal` advertises a Bluetooth Classic serial port named **espnow-bridge**.
+`terminal` advertises a Bluetooth LE device named **espnow-bridge** using the Nordic UART Service. There's nothing to pair in your Bluetooth settings.
 
-1. Pair with `espnow-bridge` from your computer's Bluetooth settings.
-2. Open the port it creates:
+1. Install the client once: `pip3 install bleak`
+2. Connect (macOS or Linux):
    ```sh
-   screen /dev/cu.espnow-bridge 115200     # quit: Ctrl-A, then K
+   python3 tools/ble_terminal.py     # quit: Ctrl-C
    ```
+   The script doesn't run on Windows. There, use the USB serial monitor
+   (below) instead.
+
+   On a phone, any Nordic UART app works, e.g. Bluefruit Connect or
+   nRF Connect. Make sure the app ends each send with a newline, because the
+   bridge only acts on a line when it sees Enter. These apps also show the
+   bridge's echo and prompt control codes as stray characters.
 3. Type a command (for example `lights on`) and press Enter.
+
+Only one Bluetooth client can connect at a time. After it disconnects, the bridge starts advertising again. The USB serial monitor (`pio device monitor -e terminal`) works at the same time. Both terminals see all output and share the same target, but each keeps its own line editing and history.
 
 Plain lines are sent as messages. Lines starting with `/` control the bridge:
 
@@ -119,8 +131,31 @@ Plain lines are sent as messages. Lines starting with `/` control the bridge:
 | `/peers` | Show peers and their numbers |
 | `/target <n\|all>` | Set where plain lines go (default: all) |
 | `/to <n\|all> <msg>` | Send one message to a specific peer |
+| `/to <mac> <msg>` | Send one message to any board by MAC, even one not in the peer list (e.g. `/to b8:bb:11:0b:dc:00 lights on`) |
 | `/mac` | Show this board's MAC |
 
-The bridge prints delivery status for each send (`delivered` / `NOT delivered`) and any ESP-NOW messages it receives. The USB serial monitor accepts the same input.
+Lines are limited to 200 characters. Anything past that isn't added. Backspace works. **↑ / ↓** step through the last 5 different lines you entered. Repeating a line moves it to the top instead of adding a copy.
 
-Recent macOS versions can be unreliable with Bluetooth Classic serial ports. If `/dev/cu.espnow-bridge` doesn't appear, remove the device and pair again.
+### Reading the output
+
+```
+> lights on
+-> [0] 8c:94:df:4d:85:48: lights on
+-> [1] 8c:94:df:68:c3:08: lights on
+   8c:94:df:4d:85:48 delivered
+   8c:94:df:68:c3:08 NOT delivered
+<- b8:bb:11:0b:dc:00: hello
+```
+
+`->` lines show a message queued for a peer (`[n]` is its number from `/peers`). The indented lines report delivery. `<-` lines are messages another board sent to the bridge.
+
+`delivered` means the receiving radio acknowledged the packet. It doesn't mean the firmware understood the command. `NOT delivered` usually means the board is off, out of range or on another channel. Bluetooth and ESP-NOW share one radio on the bridge, so an occasional failure while Bluetooth is busy is normal. Just send it again.
+
+Incoming messages are printed above the line you're typing, and your partly typed line stays in place.
+
+### Notes
+
+- Messages go out as text with a trailing null byte, the same format `clap_detector` sends.
+- `/to <mac>` adds that MAC as an ESP-NOW peer until the bridge reboots. ESP-NOW allows 20 peers in total, so after about 17 different ad-hoc MACs, further `/to <mac>` sends fail with an error. `/to ff:ff:ff:ff:ff:ff <msg>` broadcasts to every board in range, and broadcasts always report `delivered`.
+- The Bluetooth LE and Wi-Fi stacks together don't fit in the default app partition, so the `terminal` environment uses `board_build.partitions = huge_app.csv`. That partition table leaves no room for over-the-air updates.
+- If you paired the older Bluetooth Classic version of the bridge, remove `espnow-bridge` from your Bluetooth settings.
